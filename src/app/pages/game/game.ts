@@ -29,7 +29,11 @@ export class Game implements OnDestroy {
   protected readonly cam = signal<CamMode>('chase');
   protected readonly night = signal(false);
   protected readonly statsOpen = signal(true);
-  protected readonly mapOpen = signal(true);
+  /** Phone / small-screen layout (portrait phones and landscape phones). */
+  protected readonly compact = signal(false);
+  private readonly mq = window.matchMedia('(max-width: 760px), (max-height: 520px)');
+  private readonly onMq = () => this.compact.set(this.mq.matches);
+  protected readonly mapOpen = signal(!window.matchMedia('(max-width: 760px), (max-height: 520px)').matches);
   protected readonly helpOpen = signal(false);
   protected readonly muted = signal(false);
   protected readonly hornOn = signal(false);
@@ -45,6 +49,7 @@ export class Game implements OnDestroy {
   ];
   protected readonly notches = Array.from({ length: MAX_NOTCH - MIN_NOTCH + 1 }, (_, i) => MIN_NOTCH + i);
 
+  protected readonly camIcon = computed(() => this.cams.find((c) => c.id === this.cam())!.icon);
   protected readonly ready = computed(() => this.viewer()?.ready() ?? false);
   protected readonly toasts = computed(() => {
     const h = this.hud();
@@ -100,11 +105,14 @@ export class Game implements OnDestroy {
       warn: () => this.sfx.warn(),
     };
     document.addEventListener('fullscreenchange', this.onFs);
+    this.onMq();
+    this.mq.addEventListener('change', this.onMq);
     if (isDevMode()) (window as unknown as { railRush: Engine }).railRush = this.engine; // console debugging
   }
 
   ngOnDestroy(): void {
     document.removeEventListener('fullscreenchange', this.onFs);
+    this.mq.removeEventListener('change', this.onMq);
     this.sfx.dispose();
   }
 

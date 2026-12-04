@@ -79,6 +79,8 @@ export class RailViewer implements AfterViewInit, OnDestroy {
   private lastT = performance.now();
   private lastHud = 0;
   private disposed = false;
+  /** Phones / tablets: lighter scene (no MSAA, lower pixel ratio, smaller shadows, fewer trees, coarser terrain). */
+  private readonly low = window.matchMedia('(pointer: coarse)').matches || Math.min(window.innerWidth, window.innerHeight) < 520;
   private readonly sunDir = new THREE.Vector3(0.5, 0.7, 0.3).normalize();
 
   private kit = new Map<string, KitPart>();
@@ -171,8 +173,9 @@ export class RailViewer implements AfterViewInit, OnDestroy {
   // ------------------------------------------------------------------ setup
   private async init(): Promise<void> {
     const el = this.host().nativeElement;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer = new THREE.WebGLRenderer({ antialias: !this.low, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.low ? 1.5 : 2));
+    this.renderer.domElement.style.touchAction = 'none';
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -269,7 +272,7 @@ export class RailViewer implements AfterViewInit, OnDestroy {
     this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff2dd, 2.6);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.setScalar(this.low ? 1024 : 2048);
     const sc = this.sun.shadow.camera;
     sc.left = -140; sc.right = 140; sc.top = 140; sc.bottom = -140; sc.near = 10; sc.far = 900;
     this.sun.shadow.bias = -0.0004;
@@ -348,7 +351,7 @@ export class RailViewer implements AfterViewInit, OnDestroy {
     const pad = 900;
     const { x0, x1, z0, z1 } = r.bounds;
     const w = x1 - x0 + pad * 2, h = z1 - z0 + pad * 2;
-    const cell = 10;
+    const cell = this.low ? 16 : 10;
     const nx = Math.ceil(w / cell), nz = Math.ceil(h / cell);
     const geo = new THREE.PlaneGeometry(w, h, nx, nz);
     geo.rotateX(-Math.PI / 2);
@@ -650,7 +653,7 @@ export class RailViewer implements AfterViewInit, OnDestroy {
     const want: Record<string, THREE.Matrix4[]> = { tree_pine: [], tree_oak: [], bush: [], rock: [], house: [] };
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3();
     let tries = 0;
-    while (want['tree_pine'].length + want['tree_oak'].length < 5200 && tries++ < 60000) {
+    while (want['tree_pine'].length + want['tree_oak'].length < (this.low ? 2200 : 5200) && tries++ < 60000) {
       const x = x0 - pad + rand() * (x1 - x0 + 2 * pad);
       const z = z0 - pad + rand() * (z1 - z0 + 2 * pad);
       const d = this.dist(x, z);
@@ -663,7 +666,7 @@ export class RailViewer implements AfterViewInit, OnDestroy {
       pos.set(x, this.terrainY(x, z, d) - 0.2, z);
       want[kind].push(m.compose(pos, q, sc.set(s, s * (0.85 + rand() * 0.35), s)).clone());
     }
-    for (let i = 0; i < 1400; i++) {
+    for (let i = 0; i < (this.low ? 500 : 1400); i++) {
       const x = x0 - pad + rand() * (x1 - x0 + 2 * pad);
       const z = z0 - pad + rand() * (z1 - z0 + 2 * pad);
       const d = this.dist(x, z);
@@ -916,7 +919,7 @@ export class RailViewer implements AfterViewInit, OnDestroy {
       this.controls.target.copy(this.camTarget);
     }
     this.lastLoco.copy(loco.position);
-    const fov = mode === 'cab' ? 62 : 55;
+    const fov = (mode === 'cab' ? 62 : 55) * (this.camera.aspect < 1 ? 1.3 : 1); // wider view on portrait phones
     if (this.camera.fov !== fov) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
@@ -925,7 +928,7 @@ export class RailViewer implements AfterViewInit, OnDestroy {
 
   private updateChunks(): void {
     const c = this.camera.position;
-    const far = this.cam() === 'orbit' ? CHUNK_VIS * 1.6 : CHUNK_VIS;
+    const far = (this.cam() === 'orbit' ? CHUNK_VIS * 1.6 : CHUNK_VIS) * (this.low ? 0.7 : 1);
     for (const ch of this.chunks) {
       const vis = Math.hypot(ch.centre.x - c.x, ch.centre.z - c.z) < far;
       for (const m of ch.meshes) m.visible = vis;
