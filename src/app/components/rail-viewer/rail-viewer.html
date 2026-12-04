@@ -1,0 +1,18 @@
+<div class="viewer" #host>
+  @if (loading()) {
+    <div class="overlay"><div class="spinner"></div>{{ loading() }}</div>
+  }
+  @if (error()) {
+    <div class="overlay error">Could not build the railway:<br />{{ error() }}</div>
+  }
+  @if (picked(); as p) {
+    <div class="picked" [style.left.px]="p.x" [style.top.px]="p.y">
+      <div class="picked__head"><strong>{{ p.title }}</strong><button type="button" (click)="closePicked()">✕</button></div>
+      <table>
+        @for (r of p.rows; track r[0]) {
+          <tr><th>{{ r[0] }}</th><td>{{ r[1] }}</td></tr>
+        }
+      </table>
+    </div>
+  }
+</div>

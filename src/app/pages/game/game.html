@@ -1,0 +1,272 @@
+<div class="game">
+  <app-rail-viewer class="game__view" [engine]="engine" [cam]="cam()" [night]="night()" (tick)="onTick($event)" />
+
+  <!-- top-left: identity -->
+  <div class="hud brand">
+    <div class="logo"><mat-icon>train</mat-icon></div>
+    <div>
+      <b>Rail Rush <span class="v">V1</span></b>
+      <small>{{ route.length / 1000 | number: '1.1-1' }} km double-track loop · {{ route.stations.length }} stations · {{ route.sites.length }} junctions</small>
+    </div>
+  </div>
+
+  <!-- top-centre: stats strip (collapsible) -->
+  <div class="hud stats" [class.stats--closed]="!statsOpen()">
+    @if (statsOpen()) {
+      <div class="stat stat--speed" [class.stat--alarm]="overLimit()">
+        <small>Speed</small>
+        <b>{{ hud().speedKmh | number: '1.0-0' }}<i>km/h</i></b>
+        <span>limit <em class="lim">{{ hud().limitKmh }}</em></span>
+      </div>
+      <div class="stat">
+        <small>Track</small>
+        <b class="track">{{ hud().track }}</b>
+        <span>{{ hud().crossing ? 'crossing over…' : hud().track === 'A' ? 'left line' : 'right line' }}</span>
+      </div>
+      <button type="button" class="stat stat--btn stat--wide" (click)="toggleSwitch()" title="Toggle the next junction (J)">
+        <small>Next junction</small>
+        @if (hud().nextSwitch; as sw) {
+          <b class="sm" [class.amber]="sw.diverge">{{ sw.diverge ? '↗ To Track ' + sw.to : '↑ Straight' }}</b>
+          <span>{{ sw.site }} · {{ dist(sw.dist) }}</span>
+        } @else {
+          <b class="sm muted">—</b><span>none ahead</span>
+        }
+      </button>
+      <div class="stat stat--wide">
+        <small>Next stop</small>
+        @if (hud().nextStation; as st) {
+          <b class="sm">{{ st.name }}</b>
+          <span>{{ dist(st.dist) }} · <em [class.warn]="st.track !== hud().track">Track {{ st.track }}</em></span>
+        }
+      </div>
+      <div class="stat stat--opt">
+        <small>Signal</small>
+        @if (hud().nextSignal; as sg) {
+          <b class="sm"><i class="aspect" [class.aspect--red]="sg.aspect === 'red'"></i>{{ sg.aspect === 'red' ? 'Danger' : 'Clear' }}</b>
+          <span>{{ dist(sg.dist) }}</span>
+        }
+      </div>
+      <div class="stat stat--wide stat--opt">
+        <small>Lap {{ hud().lap }}</small>
+        <b>{{ hud().s | number: '1.0-0' }}<i>/ {{ route.length | number: '1.0-0' }} m</i></b>
+        <div class="bar"><i [style.width.%]="hud().pct"></i></div>
+      </div>
+      <div class="stat">
+        <small>Score</small>
+        <b class="score">{{ hud().score | number }}</b>
+        <span>{{ hud().stops }} stops · {{ clock(hud().time) }}</span>
+      </div>
+      <button type="button" class="collapse" (click)="statsOpen.set(false)" title="Collapse (T)"><mat-icon>expand_less</mat-icon></button>
+    } @else {
+      <button type="button" class="pill" (click)="statsOpen.set(true)" title="Expand stats (T)">
+        <span class="run" [class.run--on]="hud().phase === 'running'"><i></i></span>
+        <b>{{ hud().speedKmh | number: '1.0-0' }} km/h</b>
+        <span>·</span>
+        <span>Track {{ hud().track }}</span>
+        <span>·</span>
+        <span>{{ hud().score | number }} pts</span>
+        @if (hud().trainAhead; as ta) {
+          <span class="crit">Train {{ dist(ta.dist) }}</span>
+        }
+        <mat-icon>expand_more</mat-icon>
+      </button>
+    }
+  </div>
+
+  <!-- toasts -->
+  <div class="toasts">
+    @for (t of toasts(); track t.id) {
+      <div class="toast" [class]="'toast toast--' + t.kind">{{ t.text }}</div>
+    }
+  </div>
+
+  <!-- right rail -->
+  <nav class="hud rail">
+    @for (c of cams; track c.id) {
+      <button type="button" [class.on]="cam() === c.id" (click)="setCam(c.id)" [title]="c.label + ' (' + c.key + ')'"><mat-icon>{{ c.icon }}</mat-icon></button>
+    }
+    <hr />
+    <button type="button" [class.on]="hud().phase === 'running'" (click)="togglePause()" [title]="(hud().phase === 'running' ? 'Pause' : 'Play') + ' (P)'">
+      <mat-icon>{{ hud().phase === 'running' ? 'pause' : 'play_arrow' }}</mat-icon>
+    </button>
+    <button type="button" [class.on]="hornOn()" (pointerdown)="horn(true)" (pointerup)="horn(false)" (pointerleave)="horn(false)" title="Horn (hold H)">
+      <mat-icon>campaign</mat-icon>
+    </button>
+    <button type="button" [class.on]="hud().nextSwitch?.diverge" (click)="toggleSwitch()" title="Toggle next junction (J)"><mat-icon>alt_route</mat-icon></button>
+    <button type="button" [class.on]="hud().headlights" (click)="toggleHeadlights()" title="Headlights (L)"><mat-icon>highlight</mat-icon></button>
+    <button type="button" [class.on]="night()" (click)="night.set(!night())" title="Night mode (N)"><mat-icon>{{ night() ? 'dark_mode' : 'light_mode' }}</mat-icon></button>
+    <hr />
+    <button type="button" [class.on]="mapOpen()" (click)="mapOpen.set(!mapOpen())" title="Minimap (M)"><mat-icon>map</mat-icon></button>
+    <button type="button" (click)="toggleMute()" [title]="(muted() ? 'Unmute' : 'Mute') + ' (V)'"><mat-icon>{{ muted() ? 'volume_off' : 'volume_up' }}</mat-icon></button>
+    <button type="button" (click)="snapshot()" title="Snapshot"><mat-icon>photo_camera</mat-icon></button>
+    <button type="button" (click)="toggleFullscreen()" [title]="fullscreen() ? 'Exit full screen' : 'Full screen'">
+      <mat-icon>{{ fullscreen() ? 'fullscreen_exit' : 'fullscreen' }}</mat-icon>
+    </button>
+    <button type="button" [class.on]="helpOpen()" (click)="helpOpen.set(!helpOpen())" title="Controls (?)"><mat-icon>keyboard</mat-icon></button>
+  </nav>
+
+  <!-- warnings -->
+  @if (hud().phase === 'running') {
+    @if (hud().trainAhead; as ta) {
+      @if (ta.dist < 700) {
+        <div class="hud alert" [class.alert--hot]="ta.dist < 300">
+          <mat-icon>warning</mat-icon>
+          <b>{{ ta.name }} ahead on Track {{ hud().track }}</b>
+          <span>{{ ta.dist | number: '1.0-0' }} m</span>
+          @if (hud().nextSwitch; as sw) {
+            <span class="muted">· junction in {{ dist(sw.dist) }} — press <kbd>J</kbd></span>
+          } @else {
+            <span class="muted">· brake! <kbd>S</kbd></span>
+          }
+        </div>
+      }
+    }
+    @if (hud().boarding > 0) {
+      <div class="hud boarding">
+        <mat-icon>groups</mat-icon><b>Boarding passengers…</b>
+        <div class="bar"><i [style.width.%]="hud().boarding * 100"></i></div>
+      </div>
+    }
+  }
+
+  <!-- driver's console -->
+  <div class="hud console">
+    <div class="console__speed" [class.alarm]="overLimit()">
+      <b>{{ hud().speedKmh | number: '1.0-0' }}</b>
+      <small>km/h</small>
+      <svg viewBox="0 0 100 54" class="dial">
+        <path d="M8,50 A42,42 0 0 1 92,50" class="dial__bg" />
+        <path d="M8,50 A42,42 0 0 1 92,50" class="dial__fg" [attr.stroke-dasharray]="dial().fill" />
+        <line [attr.x1]="dial().lim.x1" [attr.y1]="dial().lim.y1" [attr.x2]="dial().lim.x2" [attr.y2]="dial().lim.y2" class="dial__lim" />
+      </svg>
+    </div>
+    <div class="console__ctl">
+      <div class="notches">
+        @for (n of notches; track n) {
+          <button
+            type="button"
+            [class.on]="hud().notch === n"
+            [class.p]="n > 0"
+            [class.b]="n < 0"
+            [class.eb]="n === -5"
+            (click)="setNotch(n)"
+            [title]="label(n)"
+          >{{ label(n) }}</button>
+        }
+      </div>
+      <div class="console__row">
+        <button type="button" class="key" (click)="notch(-1)" title="Brake / less power (S, ↓)"><mat-icon>remove</mat-icon></button>
+        <span class="notch-now" [class.p]="hud().notch > 0" [class.b]="hud().notch < 0">{{ notchLabel() }}</span>
+        <button type="button" class="key" (click)="notch(1)" title="More power (W, ↑)"><mat-icon>add</mat-icon></button>
+        <button type="button" class="key key--eb" (click)="emergency()" title="Emergency brake (Space)">STOP</button>
+        <button type="button" class="key key--horn" [class.on]="hornOn()" (pointerdown)="horn(true)" (pointerup)="horn(false)" (pointerleave)="horn(false)" title="Horn (hold H)">
+          <mat-icon>campaign</mat-icon>
+        </button>
+        <button type="button" class="key key--sw" [class.on]="hud().nextSwitch?.diverge" (click)="toggleSwitch()" title="Toggle next junction (J)">
+          <mat-icon>alt_route</mat-icon>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- minimap -->
+  @if (mapOpen()) {
+    <div class="hud minimap">
+      <svg [attr.viewBox]="'0 0 ' + map + ' ' + map" (click)="mapClick($event)">
+        <path [attr.d]="plan.d" class="route route--outer" />
+        <path [attr.d]="plan.d" class="route" />
+        @for (j of plan.junctions; track j.id) {
+          <rect [attr.x]="j.x - 2.6" [attr.y]="j.y - 2.6" width="5.2" height="5.2" [attr.transform]="'rotate(45 ' + j.x + ' ' + j.y + ')'" class="junction" [class.junction--on]="switchState()[j.id]" />
+        }
+        @for (s of plan.stations; track s.name) {
+          <rect [attr.x]="s.x - 3.5" [attr.y]="s.y - 3.5" width="7" height="7" rx="1.5" class="station" />
+        }
+        @for (t of trains(); track t.id) {
+          @if (t.player) {
+            <g [attr.transform]="'translate(' + t.x + ' ' + t.y + ') rotate(' + t.ang + ')'">
+              <path d="M7,0 L-5,-5 L-2,0 L-5,5 Z" class="me" />
+            </g>
+          } @else {
+            <circle [attr.cx]="t.x" [attr.cy]="t.y" r="3.6" class="ai" />
+          }
+        }
+        <text x="8" y="16">N ↑</text>
+      </svg>
+      <div class="minimap__foot"><span><i class="k k--me"></i>You</span><span><i class="k k--ai"></i>Freight</span><span><i class="k k--st"></i>Station</span><span><i class="k k--j"></i>Junction</span></div>
+    </div>
+  }
+
+  <!-- chainage scrubber -->
+  <div class="hud scrub" (click)="scrub($event)" title="Click to fly the free camera there">
+    <div class="scrub__fill" [style.width.%]="hud().pct"></div>
+    @for (s of route.stations; track s.id) {
+      <i class="scrub__tick scrub__tick--st" [style.left.%]="(s.s / route.length) * 100" [title]="s.name"></i>
+    }
+    @for (c of route.crossovers; track c.id) {
+      <i class="scrub__tick scrub__tick--j" [class.on]="switchState()[c.id]" [style.left.%]="(c.s0 / route.length) * 100"></i>
+    }
+    <span class="scrub__label">Lap {{ hud().lap }} · {{ hud().s | number: '1.0-0' }} m · {{ hud().odoKm | number: '1.1-1' }} km driven</span>
+  </div>
+
+  <!-- controls help -->
+  @if (helpOpen()) {
+    <div class="hud help" (click)="helpOpen.set(false)">
+      <b>Controls</b>
+      <dl>
+        <dt><kbd>W</kbd> <kbd>↑</kbd> / <kbd>S</kbd> <kbd>↓</kbd></dt><dd>Power up / down · brake (N → B1…B4)</dd>
+        <dt><kbd>Space</kbd></dt><dd>Emergency brake</dd>
+        <dt><kbd>H</kbd> (hold)</dt><dd>Horn</dd>
+        <dt><kbd>J</kbd> / <kbd>Enter</kbd></dt><dd>Set the next junction: straight ↔ cross over</dd>
+        <dt><kbd>1</kbd>–<kbd>4</kbd> / <kbd>C</kbd></dt><dd>Chase · cab · drone · free orbit camera</dd>
+        <dt><kbd>L</kbd> / <kbd>N</kbd></dt><dd>Headlights / night mode</dd>
+        <dt><kbd>T</kbd> / <kbd>M</kbd></dt><dd>Stats bar / minimap</dd>
+        <dt><kbd>P</kbd> / <kbd>Esc</kbd></dt><dd>Pause</dd>
+        <dt><kbd>V</kbd></dt><dd>Sound on / off</dd>
+        <dt>Scroll · drag</dt><dd>Chase distance · orbit (free camera)</dd>
+        <dt>Click a train</dt><dd>Details</dd>
+      </dl>
+    </div>
+  }
+
+  <!-- start / pause / game over -->
+  @if (ready() && hud().phase !== 'running') {
+    <div class="screen">
+      <div class="hud card">
+        @switch (hud().phase) {
+          @case ('ready') {
+            <div class="card__logo"><mat-icon>train</mat-icon></div>
+            <h1>Rail Rush</h1>
+            <p class="lead">Drive the Rail Rush Express around a {{ route.length / 1000 | number: '1.1-1' }} km double-track loop.</p>
+            <ul>
+              <li><mat-icon>place</mat-icon><span>Stop the whole train at each platform to board passengers <b>+500</b>. Watch which track the station is on.</span></li>
+              <li><mat-icon>alt_route</mat-icon><span>Use the junctions (<kbd>J</kbd>) to switch between Track A and Track B — max <b>{{ divergeLimit }} km/h</b> through a crossover.</span></li>
+              <li><mat-icon>warning</mat-icon><span>Slow freight trains share both tracks. Overtake them on the other line — don't rear-end them.</span></li>
+              <li><mat-icon>speed</mat-icon><span>Line speed {{ lineLimit }} km/h. <kbd>W</kbd>/<kbd>S</kbd> power &amp; brake, <kbd>Space</kbd> emergency stop, hold <kbd>H</kbd> for the horn.</span></li>
+            </ul>
+            <button type="button" class="go" (click)="start()">Start driving <kbd>Enter</kbd></button>
+          }
+          @case ('paused') {
+            <h1>Paused</h1>
+            <p class="lead">{{ hud().score | number }} points · {{ hud().stops }} stops · {{ hud().odoKm | number: '1.1-1' }} km</p>
+            <div class="row">
+              <button type="button" class="go" (click)="togglePause()">Resume <kbd>P</kbd></button>
+              <button type="button" class="ghost" (click)="restart()">Restart <kbd>R</kbd></button>
+            </div>
+          }
+          @case ('over') {
+            <div class="card__logo card__logo--bad"><mat-icon>car_crash</mat-icon></div>
+            <h1>{{ hud().over?.title }}</h1>
+            <p class="lead">{{ hud().over?.reason }}</p>
+            <div class="final">
+              <div><small>Score</small><b>{{ hud().score | number }}</b></div>
+              <div><small>Stops</small><b>{{ hud().stops }}</b></div>
+              <div><small>Distance</small><b>{{ hud().odoKm | number: '1.1-1' }} km</b></div>
+              <div><small>Time</small><b>{{ clock(hud().time) }}</b></div>
+            </div>
+            <button type="button" class="go" (click)="restart()">Drive again <kbd>Enter</kbd></button>
+          }
+        }
+      </div>
+    </div>
+  }
+</div>
