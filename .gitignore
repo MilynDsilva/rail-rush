@@ -41,3 +41,6 @@ __screenshots__/
 # System files
 .DS_Store
 Thumbs.db
+
+# local agent handoff notes (mention client project paths; keep out of the public repo)
+CLAUDE.md

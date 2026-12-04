@@ -1,5 +1,7 @@
 # rail-rush
 
+**Play it:** https://milyndsilva.github.io/rail-rush/
+
 A 3D train-driving game built with **Angular 20** and **three.js**. Every 3D asset (locomotives, coaches, freight wagons, sleepers, signals, switch stands, station, trees, houses) is generated in **Blender** with its Python API and exported as one glTF kit.
 
 ![Blender kit preview](public/models/train_kit_preview.png)
@@ -40,6 +42,8 @@ npm install
 npm start            # http://localhost:4200
 npm run build
 ```
+
+Every push to `main` is built and deployed to GitHub Pages by `.github/workflows/deploy.yml` (`npm run build:pages`).
 
 ## Rebuild the Blender assets
 
