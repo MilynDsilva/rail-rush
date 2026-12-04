@@ -16,6 +16,9 @@ const SLEEPER_SPACING = 0.65;
 const CHUNK = 150;
 const CHUNK_VIS = 650;
 const UP = new THREE.Vector3(0, 1, 0);
+const GRASS_TILE = 4; // metres per repeat of the grass detail texture
+const GRASS_CHUNK = 150;
+const GRASS_VIS = 350;
 
 interface KitPart {
   name: string;
@@ -80,6 +83,7 @@ export class RailViewer implements AfterViewInit, OnDestroy {
   private kit = new Map<string, KitPart>();
   private cars: CarView[] = [];
   private chunks: { centre: THREE.Vector3; meshes: THREE.Object3D[] }[] = [];
+  private grassChunks: { centre: THREE.Vector3; meshes: THREE.Object3D[] }[] = [];
   private signals: { id: string; red: THREE.MeshStandardMaterial; green: THREE.MeshStandardMaterial }[] = [];
   private stands = new Map<string, { mat: THREE.MeshStandardMaterial; obj: THREE.Object3D }>();
   private glowMats: THREE.MeshStandardMaterial[] = [];
@@ -349,24 +353,94 @@ export class RailViewer implements AfterViewInit, OnDestroy {
     geo.rotateX(-Math.PI / 2);
     geo.translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
     const pos = geo.attributes['position'] as THREE.BufferAttribute;
+    const uv = geo.attributes['uv'] as THREE.BufferAttribute;
     const col = new Float32Array(pos.count * 3);
     const c = new THREE.Color();
-    const g1 = new THREE.Color('#5d8a3a'), g2 = new THREE.Color('#7da34a'), dirt = new THREE.Color('#8b7d62'), rock = new THREE.Color('#8f8a7e');
+    const lush = new THREE.Color('#48692d'), meadow = new THREE.Color('#62833a'), fresh = new THREE.Color('#7f9a48');
+    const dry = new THREE.Color('#a49c63'), damp = new THREE.Color('#38552a'), dirt = new THREE.Color('#7d6a4c'), rock = new THREE.Color('#8a857a');
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), z = pos.getZ(i);
       const d = this.dist(x, z);
       const y = this.terrainY(x, z, d);
       pos.setY(i, y);
-      c.copy(g1).lerp(g2, fbm(x / 60, z / 60, 3));
-      if (d < 9) c.lerp(dirt, 1 - smoothstep(5, 9, d));
-      if (y > 25) c.lerp(rock, smoothstep(25, 45, y) * 0.7);
+      uv.setXY(i, x / GRASS_TILE, z / GRASS_TILE);
+      // large meadows, medium patches, small mottling
+      const big = fbm(x / 380 + 11, z / 380 - 4, 3);
+      const mid = fbm(x / 70, z / 70, 3);
+      const small = fbm(x / 14 + 3, z / 14, 2);
+      c.copy(lush).lerp(meadow, smoothstep(0.3, 0.6, big)).lerp(fresh, smoothstep(0.55, 0.8, mid) * 0.7);
+      c.lerp(dry, smoothstep(0.55, 0.8, fbm(x / 160 - 7, z / 160 + 2, 3)) * 0.8);
+      if (y < GROUND_Y + 1.5 && d > 30) c.lerp(damp, (1 - smoothstep(GROUND_Y - 2, GROUND_Y + 1.5, y)) * 0.6);
+      c.multiplyScalar(0.8 + small * 0.4);
+      // worn shoulder next to the ballast, rocky hill tops
+      if (d < 10) c.lerp(dirt, (1 - smoothstep(5.2, 10, d)) * (0.75 + small * 0.25));
+      if (y > 22) c.lerp(rock, smoothstep(22, 42, y) * 0.65 * (0.6 + small * 0.6));
       col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+    const tex = grassTexture();
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: tex, roughness: 0.97 });
+    // sample the detail map at two scales so the tiling never shows
+    mat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace(
+        '#include <map_fragment>',
+        `vec3 g1 = texture2D(map, vMapUv).rgb;
+         vec3 g2 = texture2D(map, vMapUv * 0.173 + vec2(0.31, 0.77)).rgb;
+         vec3 g3 = texture2D(map, vMapUv * 0.031 + vec2(0.57, 0.13)).rgb;
+         diffuseColor.rgb *= g1 * (0.55 + 0.9 * g2) * (0.7 + 0.6 * g3);`,
+      );
+    };
+    const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     this.scene.add(mesh);
+    this.buildGrass(r);
+  }
+
+  /** A light sprinkle of wildflower clusters near the line (3 instanced draws per chunk, drawn near the camera only). */
+  private buildGrass(r: Route): void {
+    const rand = rng(77);
+    const flower = new THREE.IcosahedronGeometry(0.1, 0);
+    flower.translate(0, 0.32, 0);
+    const flowerMat = new THREE.MeshStandardMaterial({ roughness: 0.6 });
+    const flowerCols = ['#ffffff', '#ffd84a', '#c88bff', '#ff8fa6'].map((h) => new THREE.Color(h));
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3();
+    const p: Pose = { ...this.tmpPose };
+    const L = r.length;
+    for (let c0 = 0; c0 < L; c0 += GRASS_CHUNK) {
+      const len = Math.min(GRASS_CHUNK, L - c0);
+      const mats: THREE.Matrix4[] = [], cols: THREE.Color[] = [];
+      for (let k = 0; k < 4; k++) {
+        // one cluster: a single colour, 15–40 heads within a few metres
+        poseAt(r, c0 + rand() * len, p);
+        const lat = (rand() < 0.5 ? -1 : 1) * (8 + rand() * 50);
+        const cx = p.x + p.rx * lat, cz = p.z + p.rz * lat;
+        if (this.dist(cx, cz) < 7 || this.stationDist(cx, cz) < 3) continue;
+        const colr = flowerCols[Math.floor(rand() * flowerCols.length)];
+        const n = 15 + Math.floor(rand() * 25);
+        for (let i = 0; i < n; i++) {
+          const a = rand() * Math.PI * 2, rr = Math.sqrt(rand()) * (2 + rand() * 3);
+          const x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
+          const sz = 0.7 + rand() * 0.6;
+          q.setFromAxisAngle(UP, rand() * 6.28);
+          pos.set(x, this.terrainY(x, z) - 0.05, z);
+          mats.push(m.compose(pos, q, sc.set(sz, sz, sz)).clone());
+          cols.push(colr);
+        }
+      }
+      if (!mats.length) continue;
+      const im = new THREE.InstancedMesh(flower, flowerMat, mats.length);
+      mats.forEach((mm, i) => {
+        im.setMatrixAt(i, mm);
+        im.setColorAt(i, cols[i]);
+      });
+      im.computeBoundingSphere();
+      this.scene.add(im);
+      const pc = poseAt(r, c0 + len / 2);
+      this.grassChunks.push({ centre: new THREE.Vector3(pc.x, 0, pc.z), meshes: [im] });
+    }
   }
 
   /** Sweep a 2D (lateral, height) profile along the route at a variable lateral offset. */
@@ -842,6 +916,10 @@ export class RailViewer implements AfterViewInit, OnDestroy {
       const vis = Math.hypot(ch.centre.x - c.x, ch.centre.z - c.z) < far;
       for (const m of ch.meshes) m.visible = vis;
     }
+    for (const ch of this.grassChunks) {
+      const vis = Math.hypot(ch.centre.x - c.x, ch.centre.z - c.z) < GRASS_VIS;
+      for (const m of ch.meshes) m.visible = vis;
+    }
   }
 
   private updateSun(): void {
@@ -900,6 +978,50 @@ function smoothstep(a: number, b: number, x: number): number {
 
 function nextFrame(): Promise<void> {
   return new Promise((res) => requestAnimationFrame(() => res()));
+}
+
+/** Light, slightly green grass detail (multiplied with the terrain's vertex colours). */
+function grassTexture(): THREE.CanvasTexture {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  g.fillStyle = 'rgb(196,206,176)';
+  g.fillRect(0, 0, S, S);
+  const rand = rng(11);
+  // soft blotches
+  for (let i = 0; i < 40; i++) {
+    const v = 170 + rand() * 60;
+    g.fillStyle = `rgba(${v - 10},${v},${v - 40},0.35)`;
+    g.beginPath();
+    g.arc(rand() * S, rand() * S, 6 + rand() * 22, 0, Math.PI * 2);
+    g.fill();
+  }
+  // grass blades (drawn wrapped so the tile is seamless)
+  g.lineCap = 'round';
+  for (let i = 0; i < 3200; i++) {
+    const x = rand() * S, y = rand() * S;
+    const len = 3 + rand() * 7, a = -Math.PI / 2 + (rand() - 0.5) * 1.1;
+    const v = rand();
+    g.strokeStyle = v < 0.5 ? `rgba(${120 + v * 80},${150 + v * 70},${90 + v * 40},0.8)` : `rgba(${215 + v * 30},${228 + v * 20},${185 + v * 30},0.75)`;
+    g.lineWidth = 0.8 + rand() * 1.2;
+    for (const ox of [0, -S, S])
+      for (const oy of [0, -S, S]) {
+        if ((ox && Math.abs(x + ox - S / 2) > S / 2 + 16) || (oy && Math.abs(y + oy - S / 2) > S / 2 + 16)) continue;
+        g.beginPath();
+        g.moveTo(x + ox, y + oy);
+        g.lineTo(x + ox + Math.cos(a) * len, y + oy + Math.sin(a) * len);
+        g.stroke();
+      }
+  }
+  // a few soil specks
+  for (let i = 0; i < 160; i++) {
+    g.fillStyle = `rgba(110,92,64,${0.25 + rand() * 0.3})`;
+    g.fillRect(rand() * S, rand() * S, 1 + rand() * 2, 1 + rand() * 2);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 function gravelTexture(): THREE.CanvasTexture {
