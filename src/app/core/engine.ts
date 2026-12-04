@@ -17,6 +17,8 @@ import {
 export type VehicleKind = 'loco_passenger' | 'loco_freight' | 'coach' | 'wagon_hopper' | 'wagon_container';
 export type GamePhase = 'ready' | 'running' | 'paused' | 'over';
 export type Aspect = 'red' | 'green';
+export type WreckKind = 'derail' | 'collision';
+export const RERAIL_COST = 300;
 
 /** Vehicle sizes; overwritten from the Blender kit's glTF extras when it loads. */
 export const VEHICLE: Record<VehicleKind, { length: number; bogieX: number; label: string }> = {
@@ -92,6 +94,13 @@ export class Train {
     return off;
   }
 
+  /** Move the train back along its own path (used to re-rail after a crash). */
+  rewind(m: number): void {
+    this.d -= m;
+    this.shifts = this.shifts.filter((e) => e.d0 < this.d);
+    this.track = this.offsetAt(this.d) < 0 ? 'A' : 'B';
+  }
+
   shift(d0: number, len: number, to: TrackId): void {
     this.shifts.push({ d0, len, from: this.offsetAt(d0), to: OFFSET[to] });
     this.track = to;
@@ -144,7 +153,9 @@ export interface Hud {
   nextSignal: { dist: number; aspect: Aspect; track: TrackId } | null;
   trainAhead: { name: string; dist: number } | null;
   boarding: number; // 0..1 while stopped at a platform
-  over: { title: string; reason: string } | null;
+  over: { title: string; reason: string; tip: string; kind: WreckKind } | null;
+  /** set while a crossover is set for the player and the train is too fast for it */
+  slowDown: { dist: number; limit: number } | null;
   headlights: boolean;
 }
 
@@ -330,7 +341,12 @@ export class Engine {
       if (this.switches.get(c.id)) {
         const kmh = p.v * 3.6;
         if (kmh > DERAIL_KMH) {
-          this.gameOver('Derailed!', `Took the ${this.route.sites[c.site].name} crossover at ${kmh.toFixed(0)} km/h (limit ${DIVERGE_LIMIT_KMH}).`);
+          this.gameOver(
+            'derail',
+            'Derailed!',
+            `You took the ${this.route.sites[c.site].name} crossover at ${kmh.toFixed(0)} km/h — the limit through a crossover is ${DIVERGE_LIMIT_KMH} km/h.`,
+            `After setting a junction with J, brake (S) to ${DIVERGE_LIMIT_KMH} km/h or less before you reach it — the orange "Slow down" banner warns you in time.`,
+          );
           return;
         }
         if (kmh > DIVERGE_LIMIT_KMH + 5) {
@@ -371,7 +387,12 @@ export class Engine {
     for (const t of this.ai) {
       if (this.collides(p, t)) {
         this.events.crash?.();
-        this.gameOver('Collision!', `Ran into ${t.name} on Track ${t.track} at ${(p.v * 3.6).toFixed(0)} km/h.`);
+        this.gameOver(
+          'collision',
+          'Collision!',
+          `You ran into ${t.name} on Track ${t.track} at ${(p.v * 3.6).toFixed(0)} km/h.`,
+          'When the "train ahead" banner appears, set the next junction (J) to switch to the other track, or brake (S) and stay behind it. A red signal means a train is in the next section.',
+        );
         return;
       }
     }
@@ -402,6 +423,31 @@ export class Engine {
     // ---------------------------------------------------------------- stations
     this.updateStations(dt);
     this.updateSignals();
+  }
+
+  /** Put the train back on the rails a little way back, stopped, keeping score and stops. */
+  rerail(): void {
+    if (this.phase !== 'over' || !this.over) return;
+    const kind = this.over.kind;
+    this.player.rewind(kind === 'derail' ? 180 : 280);
+    this.player.v = 0;
+    this.notch = 0;
+    this.route.crossovers.forEach((c) => this.switches.set(c.id, false));
+    this.springs = [];
+    this.boardT = 0;
+    this.score = Math.max(0, this.score - RERAIL_COST);
+    this.over = null;
+    this.shake = 0;
+    this.warnedAhead = false;
+    this.phase = 'running';
+    this.toast(`Back on the rails −${RERAIL_COST} · junctions reset to straight`, 'warn');
+  }
+
+  /** Crossover set for the player within 600 m while faster than the crossover limit. */
+  private slowDownAhead(): Hud['slowDown'] {
+    const n = this.nextCrossover(600);
+    if (!n || !this.switches.get(n.c.id)) return null;
+    return this.player.v * 3.6 > DIVERGE_LIMIT_KMH ? { dist: n.dist, limit: DIVERGE_LIMIT_KMH } : null;
   }
 
   // ---------------------------------------------------------------- queries
@@ -517,9 +563,9 @@ export class Engine {
     }
   }
 
-  private gameOver(title: string, reason: string): void {
+  private gameOver(kind: WreckKind, title: string, reason: string, tip: string): void {
     this.phase = 'over';
-    this.over = { title, reason };
+    this.over = { title, reason, tip, kind };
     this.shake = 1;
     this.player.v = 0;
     this.notch = 0;
@@ -566,6 +612,7 @@ export class Engine {
       nextSignal: sig,
       trainAhead: ahd,
       boarding: p.v < 0.3 ? Math.min(1, this.boardT / 4) : 0,
+      slowDown: this.phase === 'running' ? this.slowDownAhead() : null,
       over: this.over,
       headlights: this.headlights,
     };

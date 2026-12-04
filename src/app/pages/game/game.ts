@@ -3,7 +3,7 @@ import { Component, HostListener, isDevMode, OnDestroy, computed, signal, viewCh
 import { MatIconModule } from '@angular/material/icon';
 import { CamMode, RailViewer } from '../../components/rail-viewer/rail-viewer';
 import { Sfx } from '../../core/audio';
-import { Engine, Hud, MAX_NOTCH, MIN_NOTCH } from '../../core/engine';
+import { Engine, Hud, MAX_NOTCH, MIN_NOTCH, RERAIL_COST } from '../../core/engine';
 import { DIVERGE_LIMIT_KMH, LINE_LIMIT_KMH, OFFSET, buildRoute, poseAt } from '../../core/route';
 
 const MAP = 200;
@@ -22,6 +22,7 @@ export class Game implements OnDestroy {
   private readonly sfx = new Sfx();
   protected readonly map = MAP;
   protected readonly lineLimit = LINE_LIMIT_KMH;
+  protected readonly rerailCost = RERAIL_COST;
   protected readonly divergeLimit = DIVERGE_LIMIT_KMH;
 
   protected readonly hud = signal<Hud>(this.engine.hud());
@@ -141,9 +142,16 @@ export class Game implements OnDestroy {
     this.start();
   }
 
+  protected rerail(): void {
+    this.sfx.unlock();
+    this.engine.rerail();
+    this.hud.set(this.engine.hud());
+  }
+
   protected togglePause(): void {
     this.sfx.unlock();
-    if (this.engine.phase === 'ready' || this.engine.phase === 'over') this.start();
+    if (this.engine.phase === 'ready') this.start();
+    else if (this.engine.phase === 'over') this.rerail();
     else this.engine.togglePause();
     this.hud.set(this.engine.hud());
   }
@@ -256,7 +264,7 @@ export class Game implements OnDestroy {
       s: () => this.notch(-1),
       arrowdown: () => this.notch(-1),
       ' ': () => (phase === 'running' ? this.emergency() : this.togglePause()),
-      enter: () => (phase === 'over' ? this.restart() : phase !== 'running' ? this.start() : this.toggleSwitch()),
+      enter: () => (phase === 'over' ? this.rerail() : phase !== 'running' ? this.start() : this.toggleSwitch()),
       j: () => this.toggleSwitch(),
       c: () => this.cycleCam(),
       '1': () => this.setCam('chase'),

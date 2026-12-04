@@ -121,6 +121,13 @@
         </div>
       }
     }
+    @if (hud().slowDown; as sd) {
+      <div class="hud alert alert--slow" [class.alert--hot]="sd.dist < 250">
+        <mat-icon>speed</mat-icon>
+        <b>Slow down to {{ sd.limit }} km/h — crossover in {{ sd.dist | number: '1.0-0' }} m</b>
+        <span class="muted">brake <kbd>S</kbd> · or <kbd>J</kbd> to go straight</span>
+      </div>
+    }
     @if (hud().boarding > 0) {
       <div class="hud boarding">
         <mat-icon>groups</mat-icon><b>Boarding passengers…</b>
@@ -254,16 +261,24 @@
             </div>
           }
           @case ('over') {
-            <div class="card__logo card__logo--bad"><mat-icon>car_crash</mat-icon></div>
+            <div class="card__logo card__logo--bad"><mat-icon>{{ hud().over?.kind === 'derail' ? 'warning' : 'car_crash' }}</mat-icon></div>
             <h1>{{ hud().over?.title }}</h1>
             <p class="lead">{{ hud().over?.reason }}</p>
+            <div class="tip"><mat-icon>lightbulb</mat-icon><span>{{ hud().over?.tip }}</span></div>
             <div class="final">
               <div><small>Score</small><b>{{ hud().score | number }}</b></div>
               <div><small>Stops</small><b>{{ hud().stops }}</b></div>
               <div><small>Distance</small><b>{{ hud().odoKm | number: '1.1-1' }} km</b></div>
               <div><small>Time</small><b>{{ clock(hud().time) }}</b></div>
             </div>
-            <button type="button" class="go" (click)="restart()">Drive again <kbd>Enter</kbd></button>
+            <p class="choose">What now?</p>
+            <div class="row">
+              <button type="button" class="go" (click)="rerail()">
+                <mat-icon>replay</mat-icon>Re-rail &amp; continue <small>−{{ rerailCost }} pts</small> <kbd>Enter</kbd>
+              </button>
+              <button type="button" class="ghost" (click)="restart()"><mat-icon>restart_alt</mat-icon>New game <kbd>R</kbd></button>
+            </div>
+            <p class="hint">Re-rail keeps your score and stops and puts the train back on the track a little way back, stopped.</p>
           }
         }
       </div>

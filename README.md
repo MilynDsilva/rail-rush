@@ -13,6 +13,7 @@ Drive the *Rail Rush Express* around a 6.7 km double-track loop.
 - **Stations.** Each of the four stations is on one particular track. Stop the whole train at the platform, centred on the blue **STOP** marker, to board passengers: +500 points, plus up to +250 for stopping on the mark. Running through a station costs −100.
 - **Signals.** A signal shows *Danger* when a freight train is in the block ahead on that track. Running into a freight train ends the game.
 - **Speed.** The line limit is 120 km/h. Each second you spend over the limit costs points.
+- **If you crash or derail**, the card explains what went wrong and how to avoid it. Press **Enter** to *re-rail & continue*: the train goes back on the track a little way back, stopped, and you keep your score and stops minus 300 points. Press **R** for a new game. An orange *Slow down* banner warns you in time when a junction is set and you are too fast for it.
 
 ## Controls
 

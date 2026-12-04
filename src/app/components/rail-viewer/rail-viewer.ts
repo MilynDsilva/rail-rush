@@ -802,6 +802,17 @@ export class RailViewer implements AfterViewInit, OnDestroy {
       m.makeBasis(f, UP, rt);
       cv.obj.quaternion.setFromRotationMatrix(m);
       cv.obj.position.set((ax + bx) / 2, 0, (az + bz) / 2);
+      // wreck pose: derailed cars slew off the rails and tilt; a collision jack-knifes the front
+      const w = engine.over;
+      if (w && t === engine.player) {
+        const k = w.kind === 'derail' ? 1 : 0.45;
+        const fade = Math.max(0, 1 - cv.index * (w.kind === 'derail' ? 0.22 : 0.4));
+        const sgn = cv.index % 2 ? -1 : 1;
+        cv.obj.rotateY(sgn * 0.24 * k * fade);
+        cv.obj.rotateX(-0.3 * k * fade);
+        cv.obj.position.addScaledVector(rt, 1.6 * k * fade * sgn);
+        cv.obj.position.y += 0.35 * k * fade;
+      }
     }
     const shake = engine.shake;
     if (shake > 0) this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake));
