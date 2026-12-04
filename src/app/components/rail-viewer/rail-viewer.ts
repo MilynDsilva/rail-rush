@@ -28,7 +28,8 @@ interface KitPart {
 }
 
 interface CarView {
-  train: Train;
+  /** train id; resolved against the engine every frame because a new game creates new Train objects */
+  trainId: string;
   index: number;
   obj: THREE.Object3D;
 }
@@ -707,7 +708,7 @@ export class RailViewer implements AfterViewInit, OnDestroy {
         const obj = part.object.clone();
         obj.userData = { ...obj.userData, train: t.id, car: i };
         this.scene.add(obj);
-        this.cars.push({ train: t, index: i, obj });
+        this.cars.push({ trainId: t.id, index: i, obj });
         obj.traverse((o) => {
           const m = o as THREE.Mesh;
           if (m.isMesh && (m.material as THREE.Material).name === 'window_glass') this.windowMats.add(m.material as THREE.MeshStandardMaterial);
@@ -787,8 +788,10 @@ export class RailViewer implements AfterViewInit, OnDestroy {
     const r = engine.route;
     const pf = { ...this.tmpPose }, pr = { ...this.tmpPose };
     const f = new THREE.Vector3(), rt = new THREE.Vector3(), m = new THREE.Matrix4();
+    const byId = new Map<string, Train>([engine.player, ...engine.ai].map((t) => [t.id, t]));
     for (const cv of this.cars) {
-      const t = cv.train;
+      const t = byId.get(cv.trainId);
+      if (!t || !t.cars[cv.index]) continue;
       const c = t.cars[cv.index];
       const dc = t.d + c.rel;
       const da = dc + c.bogieX, db = dc - c.bogieX;
